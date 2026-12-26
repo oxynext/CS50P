@@ -1,50 +1,26 @@
+import sys
+import msvcrt
 from rich.console import Console,Group
 from rich.panel import Panel
 from rich.text import Text
 from rich.align import Align
-import sqlite3
+from rich.prompt import Confirm
+from DB import (
+    init_db,
+    master_has_row,
+    save_master
+)
 
-# Database
-class DB:
-    def __init__(self, name="db.sqlite"):
-        self.db_name = name
-        self._init_db()
+from functions import (
+    password_strength,
+    generate_salt,
+    hash_master_password,
+    derive_key
+)
 
-    def _connect (self):
-        conn = sqlite3.connect(self.db_name)
-        conn.row_factory = sqlite3.Row # Dictionary behaviour
-        return conn
+console = Console()
 
-    def _init_db (self):
-        try:
-            with self._connect() as conn:
-                cursor = conn.cursor()
-                cursor.execute("""
-                    CREATE TABLE IF NOT EXISTS passwords
-                    (
-                        id INTEGER PRIMARY KEY AUTOINCREMENT,
-                        source TEXT NOT NULL,
-                        username TEXT NOT NULL,
-                        password TEXT NOT NULL,
-                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                    )
-                """)
-
-                cursor.execute("""
-                    CREATE TABLE IF NOT EXISTS master_config (
-                        id INTEGER PRIMARY KEY CHECK (id = 1),
-                        salt BLOB NOT NULL,
-                        password_hash BLOB NOT NULL
-                    )
-                """)
-
-                conn.commit()
-        except sqlite3.Error as ex:
-            Console.print(f"[bold red]Error initializing database: {ex}[/bold red]")
-
-
-# Menu
-def main_menu (console):
+def shared_header ():
     console.print(
         Panel.fit(
             Group(
@@ -56,10 +32,98 @@ def main_menu (console):
         )
     )
 
+def prompt_password(prompt_text):
+    prompt = f"[Tab=show/hide] {prompt_text}"
+    chars: list[str] = []
+    show = False
+
+    sys.stdout.write(prompt) # print() but in the current line
+    sys.stdout.flush()
+
+    while True:
+        ch = msvcrt.getwch()
+
+        if ch in ("\x00", "\xe0"):  # Ignore arrow and function keys
+            msvcrt.getwch()
+            continue
+
+        if ch == "\r":  # Enter
+            print()
+            return "".join(chars)
+
+        if ch == "\x03":  # Ctrl+C
+            print()
+            raise KeyboardInterrupt
+
+        if ch == "\t":  # Tab toggles show/hide
+            show = not show
+            text = "".join(chars) if show else "*" * len(chars)
+            sys.stdout.write(f"\r{prompt}{text}")
+        elif ch == "\x08":  # Backspace
+            if chars:
+                chars.pop()
+                sys.stdout.write("\b \b") # replaces popped char with space and then removes it
+        else:
+            chars.append(ch)
+            sys.stdout.write(ch if show else "*")
+
+        sys.stdout.flush() # prevent buffer delay
+
+def login ():
+    try:
+        if not master_has_row(console):
+            console.print(
+                Panel.fit(
+                    "[bold cyan]Welcome! Let's set up your Encrypted Password Vault.[/bold cyan]\n"
+                    "Choose a strong Master Password. You will need it every time you unlock the vault.",
+                    title="First-Time Setup",
+                )
+            )
+
+            while True:
+                master = prompt_password("Create Master Password: ")
+                confirm = prompt_password("Confirm Master Password: ")
+                if not master:
+                    console.print("[bold red]Master password cannot be empty.[/bold red]")
+                    continue
+                elif master != confirm:
+                    console.print("[bold red]Passwords dont match.Try again.[/bold red]")
+                    continue
+
+                strength = password_strength(master)
+                color = "bold " + "green" if strength["score"] >= 65 else "orange" if strength["score"] >= 40 else "red"
+
+                console.print(f"[{color}]Your Password Is {strength["label"]} (Score: {strength["score"]}/100)[/{color}]")
+
+                for msg in strength["feedback"]:
+                    console.print(f"[blue]- {msg}[/blue]")
+
+                if strength["score"] < 40 and not Confirm.ask(
+                    "Use it anyway?", default=False
+                ):
+                    continue
+
+                salt = generate_salt()
+                master_hash = hash_master_password(master, salt)
+                save_master(console,salt, master_hash)
+                console.print("[green]Vault created successfully![/green]\n")
+                return derive_key(master, salt)
+        else:
+            console.print("[bold red]You shall not pass[/bold red]")
+
+    except KeyboardInterrupt:
+        console.print("[yellow]Exited.[/yellow]")
+        sys.exit(1)
+
 def main():
-    db = DB()
-    console = Console()
-    main_menu(console)
+    try:
+        init_db(console)
+        shared_header()
+        key = login()
+        # main_menu()
+    except KeyboardInterrupt:
+        console.print("[yellow]Exited.[/yellow]")
+        sys.exit(1)
 
 if __name__ == "__main__":
     main()
