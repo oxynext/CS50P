@@ -2,6 +2,7 @@ import re
 import os
 import hashlib
 import base64
+from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
@@ -113,3 +114,15 @@ def hash_master_password(master_password, salt):
         salt,
         PBKDF2_ITERATIONS
     )
+
+
+def encrypt_password(plain_text, key):
+    fernet = Fernet(key)
+    return fernet.encrypt(plain_text.encode("utf-8")).decode("utf-8")
+
+
+def decrypt_password(token, key):
+    fernet = Fernet(key)
+    if isinstance(token, str):
+        token = token.encode("utf-8")
+    return fernet.decrypt(token).decode("utf-8")
