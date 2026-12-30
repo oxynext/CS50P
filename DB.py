@@ -1,6 +1,7 @@
 import sys
 import sqlite3
 from contextlib import closing
+from models import MasterConfig, PasswordEntry
 
 DB_NAME = "db.sqlite"
 def _connect ():
@@ -56,4 +57,55 @@ def save_master (console, salt, pwd_hash):
             conn.commit()
     except sqlite3.Error as ex:
         console.print(f"[bold red]Error initializing vault: {ex}[/bold red]")
+        sys.exit(1)
+
+def get_master(console):
+    try:
+        with closing(_connect()) as conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT id, salt, password_hash FROM master_config WHERE id = 1")
+            row = cursor.fetchone()
+            return MasterConfig.from_row(row) if row is not None else None
+    except sqlite3.Error as ex:
+        console.print(f"[bold red]Error reading master config: {ex}[/bold red]")
+        sys.exit(1)
+
+def add_password(console, source, username, encrypted_password):
+    entry = PasswordEntry(source=source, username=username, password=encrypted_password)
+    try:
+        with closing(_connect()) as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                "INSERT INTO passwords (source, username, password) VALUES (?, ?, ?)",
+                (entry.source, entry.username, entry.password),
+            )
+            conn.commit()
+            return cursor.lastrowid
+    except sqlite3.Error as ex:
+        console.print(f"[bold red]Error saving password: {ex}[/bold red]")
+        sys.exit(1)
+
+def get_all_passwords(console):
+    try:
+        with closing(_connect()) as conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT id, source, username, password, created_at FROM passwords ORDER BY id ASC")
+            return [PasswordEntry.from_row(row) for row in cursor.fetchall()]
+    except sqlite3.Error as ex:
+        console.print(f"[bold red]Error reading passwords: {ex}[/bold red]")
+        sys.exit(1)
+
+def search_passwords(console, query):
+    pattern = f"%{query.strip()}%"
+    try:
+        with closing(_connect()) as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT id, source, username, password, created_at FROM passwords "
+                "WHERE source LIKE ? OR username LIKE ? ORDER BY id ASC",
+                (pattern, pattern),
+            )
+            return [PasswordEntry.from_row(row) for row in cursor.fetchall()]
+    except sqlite3.Error as ex:
+        console.print(f"[bold red]Error searching passwords: {ex}[/bold red]")
         sys.exit(1)

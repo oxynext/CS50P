@@ -1,4 +1,5 @@
 import sys
+import hmac
 import msvcrt
 from rich.console import Console,Group
 from rich.panel import Panel
@@ -8,7 +9,8 @@ from rich.prompt import Confirm
 from DB import (
     init_db,
     master_has_row,
-    save_master
+    save_master,
+    get_master
 )
 
 from functions import (
@@ -109,7 +111,28 @@ def login ():
                 console.print("[green]Vault created successfully![/green]\n")
                 return derive_key(master, salt)
         else:
-            console.print("[bold red]You shall not pass[/bold red]")
+            master_config = get_master(console)
+            if master_config is None:
+                console.print("[bold red]Master configuration not found.[/bold red]")
+                sys.exit(1)
+
+            max_attempts = 3
+            for attempt in range(1, max_attempts + 1):
+                master = prompt_password("Enter Master Password: ")
+                if not master:
+                    console.print("[bold red]Master password cannot be empty.[/bold red]")
+                else:
+                    candidate_hash = hash_master_password(master, master_config.salt)
+                    if hmac.compare_digest(candidate_hash, master_config.password_hash):
+                        console.print("[green]Vault unlocked successfully![/green]\n")
+                        return derive_key(master, master_config.salt)
+
+                remaining = max_attempts - attempt
+                if remaining > 0:
+                    console.print(f"[bold red]Incorrect password. {remaining} attempt(s) remaining.[/bold red]")
+
+            console.print("[bold red]Too many failed attempts. Access denied.[/bold red]")
+            sys.exit(1)
 
     except KeyboardInterrupt:
         console.print("[yellow]Exited.[/yellow]")

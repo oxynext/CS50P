@@ -1,5 +1,7 @@
 import re
 import os
+import secrets
+import string
 import hashlib
 import base64
 from cryptography.fernet import Fernet
@@ -126,3 +128,22 @@ def decrypt_password(token, key):
     if isinstance(token, str):
         token = token.encode("utf-8")
     return fernet.decrypt(token).decode("utf-8")
+
+
+def generate_password(length=16, use_upper=True, use_digits=True, use_symbols=True):
+    pools = [string.ascii_lowercase]
+    if use_upper:
+        pools.append(string.ascii_uppercase)
+    if use_digits:
+        pools.append(string.digits)
+    if use_symbols:
+        pools.append(string.punctuation)
+
+    if length < len(pools):
+        raise ValueError(f"Password length must be at least {len(pools)}.")
+
+    chars = [secrets.choice(pool) for pool in pools]
+    alphabet = "".join(pools)
+    chars.extend(secrets.choice(alphabet) for _ in range(length - len(chars)))
+    secrets.SystemRandom().shuffle(chars)
+    return "".join(chars)
